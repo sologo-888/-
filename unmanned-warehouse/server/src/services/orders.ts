@@ -60,6 +60,7 @@ export function getOrder(orderId: string) {
 export function createPlatformOrder(input: {
   platform: 'MEITUAN' | 'ELEME';
   platformOrderNo: string;
+  deliveryOrderNo?: string;
   eventId?: string;
   storeId: string;
   buyerPhone: string;
@@ -115,14 +116,15 @@ export function createPlatformOrder(input: {
       items.push({ skuId: p.id, name: p.name, qty, price: p.price_cents });
     }
     run(
-      `INSERT INTO orders (id, tenant_id, store_id, platform, platform_order_no, status, buyer_phone_tail, buyer_phone,
+      `INSERT INTO orders (id, tenant_id, store_id, platform, platform_order_no, delivery_order_no, status, buyer_phone_tail, buyer_phone,
          receiver_name, receiver_address, total_cents, privacy_required, reward_cents, reward_status, rider_phone, created_at)
-       VALUES (?,?,?,?,?, 'PENDING_ACCEPT', ?,?,?,?,?,1,0,'NONE',?,?)`,
+       VALUES (?,?,?,?,?,?, 'PENDING_ACCEPT', ?,?,?,?,?,1,0,'NONE',?,?)`,
       id,
       store.tenant_id,
       store.id,
       input.platform,
       input.platformOrderNo,
+      input.deliveryOrderNo || null,
       phoneTail,
       input.buyerPhone || null,
       input.receiverName || null,

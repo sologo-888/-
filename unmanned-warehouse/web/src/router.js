@@ -11,6 +11,7 @@ const routes = [
       { path: '', name: 'dashboard', component: () => import('./views/Dashboard.vue'), meta: { title: '工作台' } },
       { path: 'orders', name: 'orders', component: () => import('./views/Orders.vue'), meta: { title: '订单' } },
       { path: 'orders/:id', name: 'order-detail', component: () => import('./views/OrderDetail.vue'), meta: { title: '订单详情' } },
+      { path: 'products', name: 'products', component: () => import('./views/Products.vue'), meta: { title: '商品管理' } },
       { path: 'slots', name: 'slots', component: () => import('./views/Slots.vue'), meta: { title: '货位与库存' } },
       { path: 'wallet', name: 'wallet', component: () => import('./views/Wallet.vue'), meta: { title: '钱包与打赏' } },
       { path: 'devices', name: 'devices', component: () => import('./views/Devices.vue'), meta: { title: '设备与告警' } },

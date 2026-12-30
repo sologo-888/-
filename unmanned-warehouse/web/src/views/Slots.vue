@@ -1,6 +1,15 @@
 <template>
   <div>
     <div class="card">
+      <h3>新增编号货位 <small>按门店实际货架/区域编号录入，如 A-01、C-03</small></h3>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input class="input" style="max-width:150px" v-model="newSlot.code" placeholder="货位编号，如 C-01" />
+        <input class="input" style="max-width:200px" v-model="newSlot.zone" placeholder="区域说明（可选）" />
+        <button class="btn primary" :disabled="busy === 'newslot'" @click="addSlot">新增货位</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h3>取货区编号货位 <small>卖家把预包装商品按编号上架；骑手取货页只显示货位编号＋数量，不显示商品名</small></h3>
       <div class="slot-grid">
         <div v-for="s in slots" :key="s.id" class="slot" :class="s.status === 'BOUND' ? 'bound' : (s.bound_sku_id ? '' : 'free')">
@@ -88,6 +97,7 @@ const products = ref([]);
 const movements = ref([]);
 const draft = reactive({});
 const restock = reactive({});
+const newSlot = reactive({ code: '', zone: '' });
 const busy = ref('');
 const toast = ref('');
 const toastErr = ref(false);
@@ -113,6 +123,22 @@ async function load() {
     for (const x of s) draft[x.id] = x.bound_sku_id || '';
   } catch (e) {
     tip(e.message, true);
+  }
+}
+
+async function addSlot() {
+  const code = String(newSlot.code || '').trim();
+  if (!code) { tip('请输入货位编号', true); return; }
+  busy.value = 'newslot';
+  try {
+    const r = await post('/api/slots', { code, zone: newSlot.zone });
+    tip(`货位 ${r.code} 已新增，可在下方绑定商品`);
+    newSlot.code = ''; newSlot.zone = '';
+    await load();
+  } catch (e) {
+    tip(e.message, true);
+  } finally {
+    busy.value = '';
   }
 }
 

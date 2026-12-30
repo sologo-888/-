@@ -1,6 +1,6 @@
 // 骑手取货：扫店门码 → 买家手机尾号核验 → 30 秒单次开门 → 按编号货位取货确认 → 关门 → 自动打赏
 import { all, get, run, tx } from '../db.js';
-import { addMinutes, httpError, now } from '../util.js';
+import { addMinutes, httpError, last4, now } from '../util.js';
 import { createAlert } from './alerts.js';
 import { listDevices, lockClose, lockOpen, markUnlockUsed, recordUnlock } from './devices.js';
 import { confirmSlotPickup, recordOrderEvent, STATUS_LABEL } from './orders.js';
@@ -55,48 +55,77 @@ function rewardInfo(orderId: string) {
   };
 }
 
-/** 骑手在取货页提交买家手机尾号（同尾号多单时需再填订单号后四位） */
-export function verifyRider(input: { storeToken: string; phoneTail: string; orderSuffix?: string }) {
+/** 四种可核验的后四位：收货人手机号 / 平台订单号 / 配送单号 / 骑手手机号 */
+export const VERIFY_LABELS = {
+  BUYER_PHONE: '收货人手机号后四位',
+  PLATFORM_ORDER: '平台订单号后四位',
+  DELIVERY_ORDER: '配送单号后四位',
+  RIDER_PHONE: '骑手手机号后四位',
+} as const;
+export type VerifyType = keyof typeof VERIFY_LABELS;
+
+function matchesOf(o: any, code: string): VerifyType[] {
+  const hits: VerifyType[] = [];
+  if (last4(o.buyer_phone_tail || o.buyer_phone || '') === code) hits.push('BUYER_PHONE');
+  if (last4(o.platform_order_no || '') === code) hits.push('PLATFORM_ORDER');
+  if (o.delivery_order_no && last4(o.delivery_order_no) === code) hits.push('DELIVERY_ORDER');
+  if (o.rider_phone && last4(o.rider_phone) === code) hits.push('RIDER_PHONE');
+  return hits;
+}
+
+/** 骑手在取货页提交 4 位核验码（四种任一匹配；多单命中时需补充另一种后四位） */
+export function verifyRider(input: { storeToken: string; phoneTail: string; orderSuffix?: string; verifyType?: VerifyType | 'ANY' }) {
   const store = storeByToken(input.storeToken);
-  const tail = String(input.phoneTail || '').trim();
-  if (!/^\d{4}$/.test(tail)) throw httpError(400, '请输入买家手机号后 4 位');
+  const code = String(input.phoneTail || '').trim();
+  if (!/^\d{4}$/.test(code)) throw httpError(400, '请输入 4 位数字（手机尾号或订单号后四位）');
+  const want = input.verifyType && input.verifyType !== 'ANY' ? input.verifyType : null;
+  if (want && !(want in VERIFY_LABELS)) throw httpError(400, '不支持的核验方式');
   return tx(() => {
     let candidates = all<any>(
-      `SELECT * FROM orders WHERE store_id = ? AND status = 'STORED' AND buyer_phone_tail = ? ORDER BY stored_at`,
+      `SELECT * FROM orders WHERE store_id = ? AND status = 'STORED' ORDER BY stored_at`,
       store.id,
-      tail,
-    );
+    ).filter((o) => {
+      const hits = matchesOf(o, code);
+      return want ? hits.includes(want) : hits.length > 0;
+    });
     if (candidates.length === 0) {
-      throw httpError(404, '没有找到尾号匹配的待取订单：请核对买家手机尾号，或确认商品已上架');
+      throw httpError(404, '没有找到匹配的待取订单：可输入收货人手机号后四位 / 平台订单后四位 / 配送单号后四位 / 骑手手机号后四位，或确认商品已上架');
     }
     const suffix = String(input.orderSuffix || '').trim();
     if (candidates.length > 1) {
-      if (!suffix) return { needSuffix: true as const, count: candidates.length };
-      candidates = candidates.filter((o) => String(o.platform_order_no).slice(-4) === suffix.slice(-4));
-      if (candidates.length === 0) throw httpError(404, '订单号后四位与尾号不匹配，请联系商家');
-      if (candidates.length > 1) return { needSuffix: true as const, count: candidates.length };
+      if (!suffix) return { needSuffix: true as const, count: candidates.length, hint: '同一核验码匹配多个待取订单，请再输入该订单的另一种后四位以区分' };
+      if (!/^\d{4}$/.test(suffix)) throw httpError(400, '补充核验码应为 4 位数字');
+      candidates = candidates.filter((o) => matchesOf(o, suffix).length > 0);
+      if (candidates.length === 0) throw httpError(404, '补充的后四位与上述待取订单均不匹配，请联系商家');
+      if (candidates.length > 1) return { needSuffix: true as const, count: candidates.length, hint: '仍无法唯一确定订单，请换一种后四位再试' };
     }
     const o = candidates[0];
+    const hitTypes = matchesOf(o, code);
+    const matchType: VerifyType = want || hitTypes[0];
+    const matchLabel = VERIFY_LABELS[matchType];
     // 30 秒内单次有效的开门指令
     const rec = recordUnlock({
       tenantId: o.tenant_id,
       storeId: store.id,
       orderId: o.id,
-      phoneTail: tail,
+      phoneTail: code,
       method: 'QR_TAIL',
+      note: `核验方式：${matchLabel}（命中 ${hitTypes.map((t) => VERIFY_LABELS[t]).join('、')}）`,
       ttlSeconds: 30,
     });
     lockOpen(store.id);
     markUnlockUsed(rec.id, 'SUCCESS');
     const enteredAt = now();
     run(`UPDATE orders SET entered_at = ? WHERE id = ?`, enteredAt, o.id);
-    recordOrderEvent(o.id, 'ENTERED', '骑手', `扫店门码＋买家手机尾号 ${tail} 核验通过，店门已开（指令 ${rec.commandId}，30 秒内单次有效）`);
+    recordOrderEvent(o.id, 'ENTERED', '骑手', `扫店门码＋${matchLabel} ${code} 核验通过，店门已开（指令 ${rec.commandId}，30 秒内单次有效）`);
     return {
       needSuffix: false as const,
       orderId: o.id,
       storeName: store.name,
       maskedOrderNo: maskOrderNo(o.platform_order_no),
       platform: o.platform,
+      matchType,
+      matchLabel,
       guide: guideOf(o.id),
       reward: rewardInfo(o.id),
       reward_cents: o.reward_cents,

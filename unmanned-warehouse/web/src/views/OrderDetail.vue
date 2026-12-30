@@ -19,7 +19,16 @@
         <dl class="kv">
           <dt>订单号</dt><dd class="mono">{{ o.platform_order_no }}</dd>
           <dt>平台</dt><dd>{{ o.platform_label }}</dd>
-          <dt>买家手机尾号</dt><dd class="mono">{{ o.buyer_phone_tail }}（骑手进店核验用）</dd>
+          <dt>配送单号</dt><dd class="mono">{{ o.delivery_order_no || '—' }}</dd>
+          <dt>骑手核验码（四选一）</dt>
+          <dd>
+            <div class="verify-code-list">
+              <span>收货人手机 <b class="mono">{{ o.buyer_phone_tail }}</b></span>
+              <span>平台订单 <b class="mono">{{ String(o.platform_order_no || '').slice(-4) }}</b></span>
+              <span>配送单 <b class="mono">{{ String(o.delivery_order_no || '').slice(-4) }}</b></span>
+              <span>骑手手机 <b class="mono">{{ String(o.rider_phone || '').slice(-4) }}</b></span>
+            </div>
+          </dd>
           <dt>收货人</dt><dd>{{ o.receiver_name || '—' }}<span class="muted small">（仅用于配送，不进骑手取货页）</span></dd>
           <dt>收货地址</dt><dd>{{ o.receiver_address || '—' }}</dd>
           <dt>订单金额</dt><dd>¥{{ yuan(o.total_cents) }}</dd>

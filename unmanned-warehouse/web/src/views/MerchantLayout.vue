@@ -12,6 +12,7 @@
         <div class="sec">经营</div>
         <router-link to="/merchant" exact-active-class="active" :class="{ active: $route.name === 'dashboard' }">工作台</router-link>
         <router-link to="/merchant/orders" active-class="active">订单</router-link>
+        <router-link to="/merchant/products" active-class="active">商品管理</router-link>
         <router-link to="/merchant/slots" active-class="active">货位与库存</router-link>
         <div class="sec">资金</div>
         <router-link to="/merchant/wallet" active-class="active">钱包与打赏</router-link>

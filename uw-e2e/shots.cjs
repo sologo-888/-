@@ -65,6 +65,12 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForLoadState('networkidle');
   await shot('06-slots');
 
+  // 6b. 商品管理（新增/编辑/批量导入）
+  await page.click('a[href="/merchant/products"]');
+  await page.waitForURL('**/merchant/products');
+  await page.waitForLoadState('networkidle');
+  await shot('06b-products');
+
   // 7. 钱包与打赏
   await page.click('a[href="/merchant/wallet"]');
   await page.waitForURL('**/merchant/wallet');

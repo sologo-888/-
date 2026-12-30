@@ -16,20 +16,23 @@
         <div class="empty">{{ loadErr }}</div>
       </div>
 
-      <!-- 第 1 步：输入买家手机尾号 -->
+      <!-- 第 1 步：输入任意一种 4 位核验码 -->
       <div v-else-if="step === 1" class="rcard">
-        <h3 style="font-size:16px">输入买家手机号后 4 位</h3>
-        <div class="small muted mt8">用于核验你正在取的这一单，核验通过后店门自动打开（30 秒内单次有效）。</div>
+        <h3 style="font-size:16px">输入后 4 位核验取货</h3>
+        <div class="small muted mt8">以下任意一种后四位均可核验本单，通过后店门自动打开（30 秒内单次有效）：</div>
+        <div class="verify-chips mt8">
+          <span>收货人手机号</span><span>平台订单号</span><span>配送单号</span><span>骑手手机号</span>
+        </div>
         <form @submit.prevent="verify" class="mt12">
           <input class="input tail-input" v-model="tail" inputmode="numeric" maxlength="4" placeholder="····" @input="tail = tail.replace(/\D/g, '').slice(0, 4)" />
           <div v-if="needSuffix" class="mt12">
-            <div class="small" style="color:var(--warn);font-weight:600">该尾号有多个待取订单，请再输入订单号后 4 位</div>
-            <input class="input mt8" v-model="suffix" inputmode="numeric" maxlength="4" placeholder="订单号后 4 位" />
+            <div class="small" style="color:var(--warn);font-weight:600">{{ suffixHint || '匹配到多个待取订单，请再输入该订单的另一种后四位' }}</div>
+            <input class="input mt8" v-model="suffix" inputmode="numeric" maxlength="4" placeholder="再输入一种后四位" />
           </div>
           <div v-if="err" class="badge danger mt12" style="display:block;padding:10px 12px;border-radius:12px">{{ err }}</div>
           <button class="btn primary block lg mt12" style="padding:13px" :disabled="busy || tail.length !== 4">{{ busy ? '核验中…' : '核验并开门' }}</button>
         </form>
-        <div class="small muted mt16">没有尾号？向商家/平台确认买家手机号后四位；同一订单含多个货位时，进店后按页面提示逐位取货。</div>
+        <div class="small muted mt16">进店后按货位编号逐位确认取货，取完请关门离店。</div>
       </div>
 
       <!-- 第 2 步：开门成功，货位指引 -->
@@ -37,7 +40,7 @@
         <div class="unlock-ok">
           🔓 店门已开 · {{ countdown > 0 ? '请在 ' + countdown + ' 秒内进店' : '请进店取货' }}
         </div>
-        <div class="small muted mt8" style="text-align:center">开门指令 <span class="mono">{{ ver.unlock.commandId }}</span> · 单次有效 · 进店后请随手关门</div>
+        <div class="small muted mt8" style="text-align:center">核验方式：{{ ver.matchLabel }} · 开门指令 <span class="mono">{{ ver.unlock.commandId }}</span> · 单次有效 · 进店后请随手关门</div>
 
         <div class="between mt16">
           <div>
@@ -117,6 +120,7 @@ const loadErr = ref('');
 const tail = ref('');
 const suffix = ref('');
 const needSuffix = ref(false);
+const suffixHint = ref('');
 const ver = ref(null);
 const guide = ref([]);
 const reward = ref(null);
@@ -152,13 +156,14 @@ async function loadStore() {
 
 async function verify() {
   err.value = '';
-  if (tail.value.length !== 4) { err.value = '请输入 4 位手机尾号'; return; }
+  if (tail.value.length !== 4) { err.value = '请输入 4 位数字'; return; }
   busy.value = true;
   try {
     const r = await post('/api/rider/verify', { storeToken: token, phoneTail: tail.value, orderSuffix: needSuffix.value ? suffix.value : undefined }, { noAuth: true });
     if (r.needSuffix) {
       needSuffix.value = true;
-      err.value = `尾号 ${tail.value} 匹配到 ${r.count} 个待取订单，请输入订单号后 4 位`;
+      suffixHint.value = r.hint || `后四位 ${tail.value} 匹配到 ${r.count} 个待取订单，请再输入该订单的另一种后四位`;
+      err.value = '';
       return;
     }
     ver.value = r;
@@ -209,6 +214,7 @@ function reset() {
   tail.value = '';
   suffix.value = '';
   needSuffix.value = false;
+  suffixHint.value = '';
   ver.value = null;
   guide.value = [];
   reward.value = null;

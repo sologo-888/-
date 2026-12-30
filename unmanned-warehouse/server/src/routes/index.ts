@@ -1,8 +1,8 @@
 // API 路由：认证 / 商家端 / 骑手端 / 平台运营端 / 模拟平台推送
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { all, get, run } from '../db.js';
+import { all, get, run, tx } from '../db.js';
 import { login, logout, requireRole, requireUser, type AuthUser } from '../auth.js';
-import { httpError, localDay, now } from '../util.js';
+import { httpError, localDay, newId, now } from '../util.js';
 import {
   allocateOrder, acceptOrder, cancelOrder, createPlatformOrder, getOrder, getOrderDetail, listOrders,
   packOrder, startPicking, STATUS_LABEL, storeOrder,
@@ -147,9 +147,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     const tail = /^\d{4}$/.test(String(b.phoneTail || '')) ? String(b.phoneTail) : String(Math.floor(1000 + Math.random() * 9000));
     const names = ['王先生', '李女士', '张先生', '赵女士', '陈先生', '刘女士'];
+    const deliveryOrderNo = b.deliveryOrderNo
+      ? String(b.deliveryOrderNo)
+      : 'DLV' + Date.now().toString().slice(-8) + String((Number(tail) + 7) % 10000).padStart(4, '0');
     const res = createPlatformOrder({
       platform,
       platformOrderNo: b.platformOrderNo || orderNo(platform),
+      deliveryOrderNo,
       eventId: b.eventId || `evt_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       storeId: store.id,
       buyerPhone: '1380000' + tail,
@@ -173,6 +177,93 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         WHERE p.tenant_id = ? ORDER BY p.sku_code`,
       storeId, storeId, tenantId,
     );
+  });
+
+  /** 商家新增商品（OWNER）：支持录入真实 SKU、售价、初始库存与安全库存 */
+  app.post('/api/products', async (req) => {
+    const u = requireUser(req.headers);
+    requireRole(u, 'OWNER');
+    const tenantId = tenantOf(u);
+    const storeId = u.store_id || get<any>('SELECT id FROM stores WHERE tenant_id = ? LIMIT 1', tenantId)?.id;
+    const b = (req.body || {}) as any;
+    const skuCode = String(b.skuCode || b.sku_code || '').trim();
+    const name = String(b.name || '').trim();
+    if (!skuCode || !name) throw httpError(400, 'SKU 编码与商品名称不能为空');
+    if (skuCode.length > 40 || name.length > 80) throw httpError(400, 'SKU 编码或商品名称过长');
+    if (get<any>('SELECT id FROM products WHERE tenant_id = ? AND sku_code = ?', tenantId, skuCode)) {
+      throw httpError(409, `SKU ${skuCode} 已存在`);
+    }
+    const priceCents = b.priceCents !== undefined ? Math.round(Number(b.priceCents)) : Math.round(Number(b.priceYuan ?? 0) * 100);
+    const onHand = Number(b.onHand ?? 0);
+    const safety = Number(b.safety ?? 5);
+    if (!Number.isInteger(priceCents) || priceCents < 0) throw httpError(400, '售价必须为非负金额');
+    if (!Number.isInteger(onHand) || onHand < 0) throw httpError(400, '初始库存必须为非负整数');
+    if (!Number.isInteger(safety) || safety < 0) throw httpError(400, '安全库存必须为非负整数');
+    const medicalFlag = b.medicalFlag ? 1 : 0;
+    const privacyFlag = b.privacyFlag === false ? 0 : 1;
+    const id = newId('p');
+    tx(() => {
+      run(
+        `INSERT INTO products (id, tenant_id, sku_code, name, category, privacy_flag, medical_flag, price_cents, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,'ON',?)`,
+        id, tenantId, skuCode, name, String(b.category || '').trim() || null, privacyFlag, medicalFlag, priceCents, now(),
+      );
+      run(
+        `INSERT INTO inventory (id, store_id, sku_id, on_hand, reserved, safety, updated_at) VALUES (?,?,?,?,0,?,?)`,
+        newId('inv'), storeId, id, onHand, safety, now(),
+      );
+      if (onHand > 0) {
+        run(
+          `INSERT INTO inventory_movements (id, tenant_id, store_id, sku_id, type, qty, note, operator, created_at)
+           VALUES (?,?,?,?,'INBOUND',?,'新建商品初始库存',?,?)`,
+          newId('im'), tenantId, storeId, id, onHand, u.name, now(),
+        );
+      }
+    });
+    return get<any>('SELECT * FROM products WHERE id = ?', id);
+  });
+
+  /** 商家编辑商品（OWNER）：名称、分类、售价、上下架、医疗器械属性 */
+  app.put('/api/products/:id', async (req) => {
+    const u = requireUser(req.headers);
+    requireRole(u, 'OWNER');
+    const { id } = req.params as any;
+    const p = get<any>('SELECT * FROM products WHERE id = ? AND tenant_id = ?', id, tenantOf(u));
+    if (!p) throw httpError(404, '商品不存在');
+    const b = (req.body || {}) as any;
+    const name = b.name !== undefined ? String(b.name).trim() : p.name;
+    if (!name) throw httpError(400, '商品名称不能为空');
+    const priceCents = b.priceCents !== undefined ? Math.round(Number(b.priceCents))
+      : b.priceYuan !== undefined ? Math.round(Number(b.priceYuan) * 100) : p.price_cents;
+    if (!Number.isInteger(priceCents) || priceCents < 0) throw httpError(400, '售价必须为非负金额');
+    const status = b.status === 'ON' || b.status === 'OFF' ? b.status : p.status;
+    const category = b.category !== undefined ? (String(b.category).trim() || null) : p.category;
+    const medicalFlag = b.medicalFlag !== undefined ? (b.medicalFlag ? 1 : 0) : p.medical_flag;
+    run(
+      `UPDATE products SET name=?, category=?, price_cents=?, status=?, medical_flag=? WHERE id=?`,
+      name, category, priceCents, status, medicalFlag, id,
+    );
+    return get<any>('SELECT * FROM products WHERE id = ?', id);
+  });
+
+  /** 商家新增编号货位（OWNER）：便于按门店实际货架编号实测 */
+  app.post('/api/slots', async (req) => {
+    const u = requireUser(req.headers);
+    requireRole(u, 'OWNER');
+    const tenantId = tenantOf(u);
+    const storeId = u.store_id || get<any>('SELECT id FROM stores WHERE tenant_id = ? LIMIT 1', tenantId)?.id;
+    const b = (req.body || {}) as any;
+    const code = String(b.code || '').trim().toUpperCase();
+    if (!code || code.length > 20) throw httpError(400, '货位编号不能为空且不超过 20 字符');
+    if (get<any>('SELECT id FROM pickup_slots WHERE store_id = ? AND code = ?', storeId, code)) {
+      throw httpError(409, `货位 ${code} 已存在`);
+    }
+    const id = 'slot_' + code.replace(/[^A-Z0-9]/g, '').toLowerCase() + '_' + Date.now().toString(36).slice(-3);
+    run(
+      `INSERT INTO pickup_slots (id, store_id, code, zone, status, note) VALUES (?,?,?,?,'FREE',?)`,
+      id, storeId, code, String(b.zone || '').trim() || null, String(b.note || '').trim() || null,
+    );
+    return get<any>('SELECT * FROM pickup_slots WHERE id = ?', id);
   });
 
   app.get('/api/slots', async (req) => {
@@ -286,7 +377,12 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/rider/verify', async (req) => {
     const b = (req.body || {}) as any;
-    return verifyRider({ storeToken: String(b.storeToken || ''), phoneTail: String(b.phoneTail || ''), orderSuffix: b.orderSuffix });
+    return verifyRider({
+      storeToken: String(b.storeToken || ''),
+      phoneTail: String(b.phoneTail || ''),
+      orderSuffix: b.orderSuffix,
+      verifyType: b.verifyType,
+    });
   });
 
   app.post('/api/rider/pickup', async (req) => {
@@ -516,6 +612,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const res = createPlatformOrder({
       platform: p,
       platformOrderNo: String(b.order_id || b.orderId || ''),
+      deliveryOrderNo: b.delivery_order_no || b.deliveryOrderNo,
       eventId: b.event_id || b.eventId,
       storeId: String(b.store_id || b.storeId || ''),
       buyerPhone: String(b.buyer_phone || b.buyerPhone || ''),

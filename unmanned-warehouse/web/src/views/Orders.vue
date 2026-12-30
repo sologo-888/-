@@ -148,7 +148,7 @@ async function simulate(platform) {
   simulating.value = true;
   try {
     const r = await post('/api/orders/simulate', { platform });
-    tip(`已生成订单 ${r.order.platform_order_no}（尾号 ${r.order.buyer_phone_tail}）`);
+    tip(`已生成订单 ${r.order.platform_order_no}，四种核验码见订单详情`);
     tab.value = 'PENDING_ACCEPT';
     await load();
   } catch (e) {

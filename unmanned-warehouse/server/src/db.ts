@@ -55,7 +55,7 @@ export function initDb(): void {
   );
   CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, store_id TEXT NOT NULL, platform TEXT NOT NULL,
-    platform_order_no TEXT NOT NULL, status TEXT NOT NULL, buyer_phone_tail TEXT NOT NULL,
+    platform_order_no TEXT NOT NULL, delivery_order_no TEXT, status TEXT NOT NULL, buyer_phone_tail TEXT NOT NULL,
     buyer_phone TEXT, receiver_name TEXT, receiver_address TEXT, total_cents INTEGER NOT NULL DEFAULT 0,
     privacy_required INTEGER NOT NULL DEFAULT 1, reward_cents INTEGER NOT NULL DEFAULT 0,
     reward_status TEXT NOT NULL DEFAULT 'NONE', rider_phone TEXT,
@@ -116,6 +116,15 @@ export function initDb(): void {
   CREATE INDEX IF NOT EXISTS idx_unlock_store_time ON unlock_records(store_id, issued_at);
   `);
   migrateSessions();
+  migrateOrders();
+}
+
+/** 兼容旧库：orders 补 delivery_order_no（配送单号，用于骑手取货核验） */
+function migrateOrders(): void {
+  const cols = db.prepare('PRAGMA table_info(orders)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'delivery_order_no')) {
+    db.exec('ALTER TABLE orders ADD COLUMN delivery_order_no TEXT');
+  }
 }
 
 /** 兼容旧库：补 expires_at 列，并给已有会话按创建时间补有效期 */

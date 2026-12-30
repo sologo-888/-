@@ -94,21 +94,21 @@ export function seedIfEmpty(): void {
 
   // 演示订单
   const o1 = createPlatformOrder({
-    platform: 'MEITUAN', platformOrderNo: 'MT20261230001', storeId: DEMO.storeId,
+    platform: 'MEITUAN', platformOrderNo: 'MT20261230001', deliveryOrderNo: 'DLV8842', storeId: DEMO.storeId,
     buyerPhone: '13800003721', receiverName: '王先生', receiverAddress: '示例小区 3 栋 502',
     riderPhone: '13900001111', items: [{ skuId: 'p1', qty: 1 }, { skuId: 'p2', qty: 1 }], source: '美团闪购推单（演示）',
   }).order;
   advanceToStored(o1.id, '小贺哥（店主）');
 
   createPlatformOrder({
-    platform: 'ELEME', platformOrderNo: 'EL20261230002', storeId: DEMO.storeId,
+    platform: 'ELEME', platformOrderNo: 'EL20261230002', deliveryOrderNo: 'DLV9903', storeId: DEMO.storeId,
     buyerPhone: '13800005566', receiverName: '李女士', receiverAddress: '示例公寓 2 栋 1103',
     riderPhone: '13900002222', items: [{ skuId: 'p3', qty: 1 }], source: '饿了么推单（演示）',
   });
 
   // 已完成并已领取打赏的订单
   const o3 = createPlatformOrder({
-    platform: 'MEITUAN', platformOrderNo: 'MT20261230003', storeId: DEMO.storeId,
+    platform: 'MEITUAN', platformOrderNo: 'MT20261230003', deliveryOrderNo: 'DLV7714', storeId: DEMO.storeId,
     buyerPhone: '13800008899', receiverName: '张先生', receiverAddress: '示例花园 6 栋 201',
     riderPhone: '13900003333', items: [{ skuId: 'p4', qty: 1 }], source: '美团闪购推单（演示）',
   }).order;
@@ -119,7 +119,7 @@ export function seedIfEmpty(): void {
 
   // 已完成、打赏已发放但骑手尚未领取的订单（可用于演示“领取”或“24 小时未领取退回”）
   const o4 = createPlatformOrder({
-    platform: 'ELEME', platformOrderNo: 'EL20261230004', storeId: DEMO.storeId,
+    platform: 'ELEME', platformOrderNo: 'EL20261230004', deliveryOrderNo: 'DLV6625', storeId: DEMO.storeId,
     buyerPhone: '13800001207', receiverName: '赵女士', receiverAddress: '示例里 9 栋 606',
     riderPhone: '13900004444', items: [{ skuId: 'p5', qty: 1 }], source: '饿了么推单（演示）',
   }).order;

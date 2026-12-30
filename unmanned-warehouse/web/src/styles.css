@@ -111,6 +111,10 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .input:focus, .select:focus { border-color: var(--brand-2); box-shadow: 0 0 0 3px rgba(47, 93, 158, 0.12); }
 .input.lg { padding: 12px 14px; font-size: 16px; border-radius: 12px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end; }
+.form-grid > div { display: flex; flex-direction: column; gap: 5px; }
+.form-grid label { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+.form-grid .check-line, .form-grid .form-actions { justify-content: flex-end; }
+.form-grid .check-line label { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 
 /* ---------- tabs ---------- */
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -160,6 +164,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rider .steps span.on { background: #7bd3ff; }
 .rider .big { font-size: 34px; font-weight: 800; letter-spacing: 0.08em; text-align: center; }
 .rider .tail-input { text-align: center; font-size: 28px; letter-spacing: 0.5em; padding: 12px; font-weight: 700; }
+.rider .verify-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rider .verify-chips span { font-size: 11px; color: #2c5282; background: #eaf2ff; border: 1px solid #cddffb; border-radius: 99px; padding: 4px 9px; }
 .rider .slot-big { display: flex; align-items: center; justify-content: space-between; padding: 14px; border-radius: 14px; border: 1.5px dashed #c9d3e2; margin-top: 10px; background: #fafbfd; }
 .rider .slot-big .code { font-size: 28px; font-weight: 800; color: var(--brand); letter-spacing: 0.02em; }
 .rider .slot-big.done { border-style: solid; border-color: #9bdcae; background: var(--ok-bg); }
@@ -172,6 +178,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .slot.free { border-color: #bfe3c9; background: #f6fcf7; }
 .slot .code { font-size: 18px; font-weight: 800; }
 .slot .meta { font-size: 12px; color: var(--ink-3); margin-top: 2px; min-height: 18px; }
+.verify-code-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.verify-code-list span { font-size: 11px; color: #2c5282; background: #eaf2ff; border: 1px solid #cddffb; border-radius: 8px; padding: 3px 8px; }
+.verify-code-list b { font-size: 12px; letter-spacing: 0.04em; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {

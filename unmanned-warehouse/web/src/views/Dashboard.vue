@@ -185,7 +185,7 @@ async function simulate(platform) {
   simulating.value = true;
   try {
     const r = await post('/api/orders/simulate', { platform });
-    tip(`已生成${PLATFORM_TEXT[platform]}订单 ${r.order.platform_order_no}（尾号 ${r.order.buyer_phone_tail}）`);
+    tip(`已生成${PLATFORM_TEXT[platform]}订单 ${r.order.platform_order_no}，四种核验码见订单详情`);
     await load();
   } catch (e) {
     tip(e.message, true);
