@@ -1,0 +1,19 @@
+# WorkBuddy 会话与画布数据
+.workbuddy-ai/
+*.miora
+
+# 依赖与本机配置
+node_modules/
+.env
+**/.env
+
+# 运行期数据、日志与验证截图（构建产物 web/dist 保留，便于 clone 即跑）
+**/data/*.db
+**/data/*.db-shm
+**/data/*.db-wal
+**/data/*.log
+*.log
+uw-e2e/shots/*.png
+
+# 文档排版中间产物（保留 stage3 交付文档）
+output/*/stage2/

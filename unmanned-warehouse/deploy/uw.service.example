@@ -1,0 +1,17 @@
+[Unit]
+Description=Unmanned Warehouse MVP (Fastify + SQLite)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/unmanned-warehouse/server
+EnvironmentFile=/opt/unmanned-warehouse/server/.env
+Environment=UW_ENV=prod
+ExecStart=/usr/bin/node --import tsx src/index.ts
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

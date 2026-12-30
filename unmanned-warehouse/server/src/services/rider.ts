@@ -1,0 +1,205 @@
+// 骑手取货：扫店门码 → 买家手机尾号核验 → 30 秒单次开门 → 按编号货位取货确认 → 关门 → 自动打赏
+import { all, get, run, tx } from '../db.js';
+import { addMinutes, httpError, now } from '../util.js';
+import { createAlert } from './alerts.js';
+import { listDevices, lockClose, lockOpen, markUnlockUsed, recordUnlock } from './devices.js';
+import { confirmSlotPickup, recordOrderEvent, STATUS_LABEL } from './orders.js';
+import { claimReward, rewardByOrder } from './wallet.js';
+
+export function storeByToken(token: string) {
+  const s = get<any>('SELECT * FROM stores WHERE door_qr_token = ? AND status = ?', token, 'ACTIVE');
+  if (!s) throw httpError(404, '门店二维码无效或门店已停用');
+  return s;
+}
+
+function maskOrderNo(no: string): string {
+  if (!no) return '';
+  if (no.length <= 6) return no.slice(0, 2) + '****';
+  return no.slice(0, 4) + '****' + no.slice(-2);
+}
+
+export function riderStoreInfo(token: string) {
+  const s = storeByToken(token);
+  const waiting = get<{ c: number }>(`SELECT COUNT(*) AS c FROM orders WHERE store_id = ? AND status = 'STORED'`, s.id)!.c;
+  const devices = listDevices(null, s.id).map((d: any) => ({
+    type: d.type,
+    name: d.name,
+    status: d.status,
+    door_state: d.door_state,
+    battery: d.battery,
+  }));
+  return {
+    storeId: s.id,
+    storeName: s.name,
+    address: s.address,
+    waitingOrders: waiting,
+    devices,
+  };
+}
+
+function guideOf(orderId: string) {
+  const items = all<any>('SELECT slot_code, qty, picked_at FROM order_items WHERE order_id = ? ORDER BY slot_code', orderId);
+  return items.map((i) => ({ slotCode: i.slot_code, qty: i.qty, picked: !!i.picked_at }));
+}
+
+function rewardInfo(orderId: string) {
+  const rw = rewardByOrder(orderId);
+  if (!rw) return null;
+  return {
+    id: rw.id,
+    amount_cents: rw.amount_cents,
+    status: rw.status,
+    expire_at: rw.expire_at,
+    claim_method: rw.claim_method,
+    claimed_at: rw.claimed_at,
+  };
+}
+
+/** 骑手在取货页提交买家手机尾号（同尾号多单时需再填订单号后四位） */
+export function verifyRider(input: { storeToken: string; phoneTail: string; orderSuffix?: string }) {
+  const store = storeByToken(input.storeToken);
+  const tail = String(input.phoneTail || '').trim();
+  if (!/^\d{4}$/.test(tail)) throw httpError(400, '请输入买家手机号后 4 位');
+  return tx(() => {
+    let candidates = all<any>(
+      `SELECT * FROM orders WHERE store_id = ? AND status = 'STORED' AND buyer_phone_tail = ? ORDER BY stored_at`,
+      store.id,
+      tail,
+    );
+    if (candidates.length === 0) {
+      throw httpError(404, '没有找到尾号匹配的待取订单：请核对买家手机尾号，或确认商品已上架');
+    }
+    const suffix = String(input.orderSuffix || '').trim();
+    if (candidates.length > 1) {
+      if (!suffix) return { needSuffix: true as const, count: candidates.length };
+      candidates = candidates.filter((o) => String(o.platform_order_no).slice(-4) === suffix.slice(-4));
+      if (candidates.length === 0) throw httpError(404, '订单号后四位与尾号不匹配，请联系商家');
+      if (candidates.length > 1) return { needSuffix: true as const, count: candidates.length };
+    }
+    const o = candidates[0];
+    // 30 秒内单次有效的开门指令
+    const rec = recordUnlock({
+      tenantId: o.tenant_id,
+      storeId: store.id,
+      orderId: o.id,
+      phoneTail: tail,
+      method: 'QR_TAIL',
+      ttlSeconds: 30,
+    });
+    lockOpen(store.id);
+    markUnlockUsed(rec.id, 'SUCCESS');
+    const enteredAt = now();
+    run(`UPDATE orders SET entered_at = ? WHERE id = ?`, enteredAt, o.id);
+    recordOrderEvent(o.id, 'ENTERED', '骑手', `扫店门码＋买家手机尾号 ${tail} 核验通过，店门已开（指令 ${rec.commandId}，30 秒内单次有效）`);
+    return {
+      needSuffix: false as const,
+      orderId: o.id,
+      storeName: store.name,
+      maskedOrderNo: maskOrderNo(o.platform_order_no),
+      platform: o.platform,
+      guide: guideOf(o.id),
+      reward: rewardInfo(o.id),
+      reward_cents: o.reward_cents,
+      reward_status: o.reward_status,
+      unlock: { commandId: rec.commandId, issuedAt: rec.issuedAt, expiresAt: rec.expiresAt, ttlSeconds: 30 },
+      enteredAt,
+      inStoreDeadline: addMinutes(enteredAt, 3),
+    };
+  });
+}
+
+/** 骑手在店内按货位逐位确认取货 */
+export function confirmPickup(orderId: string, slotCode: string) {
+  return tx(() => {
+    const o = get<any>('SELECT * FROM orders WHERE id = ?', orderId);
+    if (!o) throw httpError(404, '订单不存在');
+    const res = confirmSlotPickup(orderId, slotCode, '骑手');
+    if (res.done) {
+      lockClose(o.store_id);
+      recordOrderEvent(orderId, 'DOOR_CLOSED', '设备', '店门已关闭并自动上锁');
+    }
+    return {
+      done: res.done,
+      remaining: res.remaining,
+      guide: guideOf(orderId),
+      orderStatus: res.order.status,
+      statusLabel: STATUS_LABEL[res.order.status],
+      reward: rewardInfo(orderId),
+    };
+  });
+}
+
+export function riderClaimReward(orderId: string, method: string) {
+  const rw = claimReward(orderId, method);
+  recordOrderEvent(orderId, 'REWARD_CLAIMED', '骑手', `打赏 ${(rw.amount_cents / 100).toFixed(2)} 元已领取至${method === 'WECHAT' ? '微信零钱' : '支付宝'}`);
+  return rw;
+}
+
+/** 定时巡检：骑手在店超时、离店未关门、上架后长时间未取 */
+export function runTimeoutChecks() {
+  const t = Date.now();
+  let created = 0;
+  const entered = all<any>(
+    `SELECT o.*, s.name AS store_name FROM orders o LEFT JOIN stores s ON s.id = o.store_id
+      WHERE o.status = 'STORED' AND o.entered_at IS NOT NULL`,
+  );
+  for (const o of entered) {
+    if (t - new Date(o.entered_at).getTime() > 3 * 60000) {
+      createAlert({
+        tenantId: o.tenant_id,
+        storeId: o.store_id,
+        type: 'RIDER_OVERSTAY',
+        level: 'WARN',
+        title: '骑手进店超时（>3 分钟）',
+        detail: `订单 ${o.platform_order_no} 骑手于 ${o.entered_at} 进店，尚未完成取货，请尽快联系骑手或到店查看`,
+      });
+      created++;
+    }
+  }
+  // 店门长时间未关：最近一次成功开门超过 60 秒且锁仍为 OPEN
+  const locks = all<any>(`SELECT * FROM devices WHERE type = 'LOCK' AND door_state = 'OPEN'`);
+  for (const lock of locks) {
+    const last = get<any>(
+      `SELECT * FROM unlock_records WHERE store_id = ? AND status = 'SUCCESS' ORDER BY used_at DESC LIMIT 1`,
+      lock.store_id,
+    );
+    if (last && t - new Date(last.used_at).getTime() > 60000) {
+      createAlert({
+        tenantId: lock.tenant_id,
+        storeId: lock.store_id,
+        type: 'DOOR_OPEN_TOO_LONG',
+        level: 'CRITICAL',
+        title: '店门超过 60 秒未关闭',
+        detail: `智能锁 ${lock.sn} 仍处于开门状态，请立即联系骑手/商家确认关门`,
+      });
+      created++;
+    }
+  }
+  // 上架后长时间未取
+  const stored = all<any>(`SELECT * FROM orders WHERE status = 'STORED' AND stored_at IS NOT NULL`);
+  for (const o of stored) {
+    const mins = (t - new Date(o.stored_at).getTime()) / 60000;
+    if (mins > 60) {
+      createAlert({
+        tenantId: o.tenant_id,
+        storeId: o.store_id,
+        type: 'PICKUP_WAIT_60',
+        level: 'CRITICAL',
+        title: '订单上架超过 60 分钟未被取走',
+        detail: `订单 ${o.platform_order_no} 已上架 ${Math.round(mins)} 分钟，请联系平台/骑手确认`,
+      });
+      created++;
+    } else if (mins > 30) {
+      createAlert({
+        tenantId: o.tenant_id,
+        storeId: o.store_id,
+        type: 'PICKUP_WAIT_30',
+        level: 'WARN',
+        title: '订单上架超过 30 分钟未被取走',
+        detail: `订单 ${o.platform_order_no} 已上架 ${Math.round(mins)} 分钟，请关注骑手取货进度`,
+      });
+      created++;
+    }
+  }
+  return { checked: { entered: entered.length, locks: locks.length, stored: stored.length }, created };
+}
