@@ -10,7 +10,10 @@ import {
 import { inbound, listInventory, listMovements } from '../services/inventory.js';
 import { createAlert, listAlerts, resolveAlert } from '../services/alerts.js';
 import { heartbeat, listDevices, listUnlocks, lockOpen, recordUnlock } from '../services/devices.js';
-import { confirmPickup, riderClaimReward, riderStoreInfo, runTimeoutChecks, verifyRider } from '../services/rider.js';
+import {
+  confirmPickup, finishPickup, openExitDoor, recordPickupPhoto, riderClaimReward, riderStoreInfo,
+  runTimeoutChecks, verifyRider,
+} from '../services/rider.js';
 import {
   createRecharge, expireRewards, getAccount, getRule, listLedger, listRecharges, listRewards, payRecharge, updateRule, walletSummary,
 } from '../services/wallet.js';
@@ -389,6 +392,24 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const b = (req.body || {}) as any;
     if (!b.orderId || !b.slotCode) throw httpError(400, '缺少订单或货位编号');
     return confirmPickup(String(b.orderId), String(b.slotCode));
+  });
+
+  app.post('/api/rider/pickup-all', async (req) => {
+    const b = (req.body || {}) as any;
+    if (!b.orderId) throw httpError(400, '缺少订单');
+    return finishPickup(String(b.orderId));
+  });
+
+  app.post('/api/rider/exit', async (req) => {
+    const b = (req.body || {}) as any;
+    if (!b.orderId) throw httpError(400, '缺少订单');
+    return openExitDoor(String(b.orderId));
+  });
+
+  app.post('/api/rider/photo', async (req) => {
+    const b = (req.body || {}) as any;
+    if (!b.orderId) throw httpError(400, '缺少订单');
+    return recordPickupPhoto(String(b.orderId), String(b.fileName || ''), Number(b.sizeBytes) || 0);
   });
 
   app.post('/api/rider/reward/claim', async (req) => {

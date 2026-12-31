@@ -4,7 +4,7 @@ import { addMinutes, httpError, last4, now } from '../util.js';
 import { createAlert } from './alerts.js';
 import { listDevices, lockClose, lockOpen, markUnlockUsed, recordUnlock } from './devices.js';
 import { confirmSlotPickup, recordOrderEvent, STATUS_LABEL } from './orders.js';
-import { claimReward, rewardByOrder } from './wallet.js';
+import { claimReward, computeReward, rewardByOrder } from './wallet.js';
 
 export function storeByToken(token: string) {
   const s = get<any>('SELECT * FROM stores WHERE door_qr_token = ? AND status = ?', token, 'ACTIVE');
@@ -53,6 +53,12 @@ function rewardInfo(orderId: string) {
     claim_method: rw.claim_method,
     claimed_at: rw.claimed_at,
   };
+}
+
+/** 取货前预告：与取货完成后 computeReward 的实际发放口径一致（基础＋夜间加价、单笔上限、日封顶） */
+export function expectedRewardOf(tenantId: string) {
+  const { amount, parts } = computeReward(tenantId);
+  return { amount_cents: amount, parts };
 }
 
 /** 四种可核验的后四位：收货人手机号 / 平台订单号 / 配送单号 / 骑手手机号 */
@@ -128,6 +134,7 @@ export function verifyRider(input: { storeToken: string; phoneTail: string; orde
       matchLabel,
       guide: guideOf(o.id),
       reward: rewardInfo(o.id),
+      expectedReward: expectedRewardOf(o.tenant_id),
       reward_cents: o.reward_cents,
       reward_status: o.reward_status,
       unlock: { commandId: rec.commandId, issuedAt: rec.issuedAt, expiresAt: rec.expiresAt, ttlSeconds: 30 },
@@ -156,6 +163,66 @@ export function confirmPickup(orderId: string, slotCode: string) {
       reward: rewardInfo(orderId),
     };
   });
+}
+
+/** 一键取货完成：批量确认全部货位（逐位 confirmPickup 仍保留为严格模式） */
+export function finishPickup(orderId: string) {
+  return tx(() => {
+    const o = get<any>('SELECT * FROM orders WHERE id = ?', orderId);
+    if (!o) throw httpError(404, '订单不存在');
+    if (o.status === 'STORED') {
+      const pending = all<any>(
+        'SELECT slot_code FROM order_items WHERE order_id = ? AND picked_at IS NULL ORDER BY slot_code',
+        orderId,
+      );
+      for (const it of pending) confirmSlotPickup(orderId, it.slot_code, '骑手');
+      recordOrderEvent(orderId, 'PICKUP_CONFIRMED_ALL', '骑手', `一键确认全部 ${pending.length} 个货位取货完成`);
+      lockClose(o.store_id);
+      recordOrderEvent(orderId, 'DOOR_CLOSED', '设备', '取货完成，店门已关闭并自动上锁');
+    }
+    const cur = get<any>('SELECT * FROM orders WHERE id = ?', orderId)!;
+    return {
+      done: cur.status === 'COMPLETED',
+      remaining: [],
+      guide: guideOf(orderId),
+      orderStatus: cur.status,
+      statusLabel: STATUS_LABEL[cur.status],
+      reward: rewardInfo(orderId),
+    };
+  });
+}
+
+/** 开门离店：取货完成后再下发一次 30 秒单次有效的离店开门指令 */
+export function openExitDoor(orderId: string) {
+  const o = get<any>('SELECT * FROM orders WHERE id = ?', orderId);
+  if (!o) throw httpError(404, '订单不存在');
+  if (!['COMPLETED', 'PICKED_UP'].includes(o.status)) {
+    throw httpError(409, '订单尚未完成取货，不能开门离店');
+  }
+  const rec = recordUnlock({
+    tenantId: o.tenant_id,
+    storeId: o.store_id,
+    orderId: o.id,
+    method: 'EXIT',
+    note: '骑手取货完成后申请开门离店（30 秒单次有效，出门后自动落锁）',
+    ttlSeconds: 30,
+  });
+  lockOpen(o.store_id);
+  markUnlockUsed(rec.id, 'SUCCESS');
+  recordOrderEvent(orderId, 'EXIT_DOOR', '骑手', `开门离店指令 ${rec.commandId} 已下发（30 秒内单次有效）`);
+  return { commandId: rec.commandId, issuedAt: rec.issuedAt, expiresAt: rec.expiresAt, ttlSeconds: 30 };
+}
+
+/** 取货照片核险凭证（演示版只登记文件名与大小，不落图片二进制；正式版接对象存储） */
+export function recordPickupPhoto(orderId: string, fileName: string, sizeBytes?: number) {
+  const o = get<any>('SELECT * FROM orders WHERE id = ?', orderId);
+  if (!o) throw httpError(404, '订单不存在');
+  const name = String(fileName || '').replace(/[\r\n]/g, '').slice(0, 120);
+  if (!name) throw httpError(400, '缺少照片文件名');
+  const size = Number(sizeBytes) > 0 ? `（${Math.round(Number(sizeBytes) / 1024)} KB）` : '';
+  const note = `取货照片（核险凭证，选填）：${name}${size}；演示版仅登记凭证信息，影像由商家自部署摄像头留存`;
+  recordOrderEvent(orderId, 'PICKUP_PHOTO', '骑手', note);
+  return { ok: true, fileName: name, note };
 }
 
 export function riderClaimReward(orderId: string, method: string) {
@@ -228,6 +295,14 @@ export function runTimeoutChecks() {
         detail: `订单 ${o.platform_order_no} 已上架 ${Math.round(mins)} 分钟，请关注骑手取货进度`,
       });
       created++;
+    }
+  }
+  // 离店开门指令到期后自动落锁（模拟门磁自动闭锁，不计入告警数）
+  const exits = all<any>(`SELECT * FROM unlock_records WHERE method = 'EXIT' AND status = 'SUCCESS'`);
+  for (const e of exits) {
+    if (e.expires_at && t > new Date(e.expires_at).getTime()) {
+      const lock = get<any>(`SELECT * FROM devices WHERE type = 'LOCK' AND store_id = ? AND door_state = 'OPEN'`, e.store_id);
+      if (lock) lockClose(e.store_id);
     }
   }
   return { checked: { entered: entered.length, locks: locks.length, stored: stored.length }, created };

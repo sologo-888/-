@@ -103,4 +103,7 @@ export const EVENT_TEXT = {
   CANCELLED: '订单取消',
   DOOR_CLOSED: '关门上锁',
   REWARD_CLAIMED: '打赏领取',
+  PICKUP_CONFIRMED_ALL: '一键确认取货',
+  EXIT_DOOR: '开门离店',
+  PICKUP_PHOTO: '取货照片凭证',
 };

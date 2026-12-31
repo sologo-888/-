@@ -32,7 +32,7 @@
           <div v-if="err" class="badge danger mt12" style="display:block;padding:10px 12px;border-radius:12px">{{ err }}</div>
           <button class="btn primary block lg mt12" style="padding:13px" :disabled="busy || tail.length !== 4">{{ busy ? '核验中…' : '核验并开门' }}</button>
         </form>
-        <div class="small muted mt16">进店后按货位编号逐位确认取货，取完请关门离店。</div>
+        <div class="small muted mt16">进店后按货位编号取货，可逐位确认或一键完成；取完请关门离店。</div>
       </div>
 
       <!-- 第 2 步：开门成功，货位指引 -->
@@ -42,6 +42,10 @@
         </div>
         <div class="small muted mt8" style="text-align:center">核验方式：{{ ver.matchLabel }} · 开门指令 <span class="mono">{{ ver.unlock.commandId }}</span> · 单次有效 · 进店后请随手关门</div>
 
+        <div v-if="expected && expected.amount_cents > 0" class="reward-hint">
+          🎁 红包打赏：取货完成后，预计可得红包 <b>¥{{ yuan(expected.amount_cents) }}</b>
+        </div>
+
         <div class="between mt16">
           <div>
             <div class="small muted">订单（脱敏）</div>
@@ -49,15 +53,15 @@
           </div>
           <div style="text-align:right">
             <div class="small muted">请到以下货位取货</div>
-            <b>共 {{ guide.length }} 个货位</b>
+            <b>共 {{ guide.length }} 个货位 · {{ totalQty }} 件</b>
           </div>
         </div>
 
         <div v-for="g in guide" :key="g.slotCode" class="slot-big" :class="{ done: g.picked }">
           <div>
-            <div class="small muted">货位</div>
+            <div class="small muted">货架位置</div>
             <div class="code">{{ g.slotCode }}</div>
-            <div class="small">数量 ×{{ g.qty }}</div>
+            <div class="small">取 {{ g.qty }} 个</div>
           </div>
           <div>
             <span v-if="g.picked" class="badge ok">已确认取货</span>
@@ -65,13 +69,29 @@
           </div>
         </div>
 
+        <div class="photo-box mt16">
+          <div class="between">
+            <div><b class="small">取货照片</b> <span class="small muted">（核险凭证，选填）</span></div>
+            <span class="small photo-link" @click="photoTip = !photoTip">拍照规范 ›</span>
+          </div>
+          <div v-if="photoTip" class="small muted mt8">订单全部货位与所取商品同框拍摄，用于错拿/货损申诉举证；演示版仅登记文件名，影像由商家自部署摄像头留存。</div>
+          <label class="photo-upload mt8">
+            <input type="file" accept="image/*" capture="environment" @change="onPhoto" />
+            <span>{{ photoName ? '✅ ' + photoName : '＋ 上传取货照片' }}</span>
+          </label>
+        </div>
+
         <div v-if="err" class="badge danger mt12" style="display:block;padding:10px 12px;border-radius:12px">{{ err }}</div>
+        <button class="btn primary block lg mt16" style="padding:13px" :disabled="busy || pendingCount === 0" @click="finishAll">
+          {{ busy ? '处理中…' : pendingCount === 0 ? '取货已完成' : '取货完成（一键确认 ' + pendingCount + ' 个货位）' }}
+        </button>
+        <div class="small muted mt8" style="text-align:center">也可逐个货位点「确认取货」作为严格核对模式</div>
         <div class="small muted mt16">只拿订单货位内的商品，不要进入存储区；取完请关门离店。</div>
       </div>
 
-      <!-- 第 3 步：完成，领取打赏 -->
+      <!-- 第 3 步：完成，领取打赏 / 开门离店 / 再取一单 -->
       <div v-else-if="step === 3" class="rcard">
-        <div class="unlock-ok">✅ 取货完成，订单已完成 · 店门已上锁</div>
+        <div class="unlock-ok">✅ 取货完成，订单已完成 · 请开门离店</div>
         <div class="small muted mt8" style="text-align:center">订单 <span class="mono">{{ ver.maskedOrderNo }}</span></div>
 
         <div class="card mt16" style="box-shadow:none;background:#fafbfd">
@@ -83,6 +103,7 @@
               </div>
               <span class="badge" :class="rewardBadge(reward.status)">{{ REWARD_STATUS[reward.status] }}</span>
             </div>
+            <div class="small muted mt8">有 1 笔打赏待领取，点击后在微信中完成确认收款</div>
             <template v-if="reward.status === 'ISSUED'">
               <div class="small muted mt8">选择领取方式，打赏 T+0 到账；24 小时内未领取将自动退回商家余额。</div>
               <div class="row mt12">
@@ -99,7 +120,14 @@
         </div>
 
         <div v-if="err" class="badge danger mt12" style="display:block;padding:10px 12px;border-radius:12px">{{ err }}</div>
-        <button class="btn block mt16" style="padding:12px" @click="reset">再取一单</button>
+        <div class="row mt16">
+          <button class="btn primary" style="flex:1;justify-content:center" :disabled="busy" @click="exitDoor">开门离店</button>
+          <button class="btn" style="flex:1;justify-content:center" @click="reset">再取一单</button>
+        </div>
+        <div v-if="exitCmd" class="small muted mt8" style="text-align:center">
+          离店指令 <span class="mono">{{ exitCmd.commandId }}</span> · 30 秒内单次有效 · 出门后自动落锁
+        </div>
+        <div class="small muted mt16" style="text-align:center">开门开锁异常可联系商家/运营值班台处理</div>
       </div>
     </div>
     <div v-if="toast" class="toast" :class="{ err: toastErr }">{{ toast }}</div>
@@ -124,6 +152,10 @@ const suffixHint = ref('');
 const ver = ref(null);
 const guide = ref([]);
 const reward = ref(null);
+const expected = ref(null);
+const photoName = ref('');
+const photoTip = ref(false);
+const exitCmd = ref(null);
 const err = ref('');
 const busy = ref(false);
 const toast = ref('');
@@ -136,6 +168,8 @@ const countdown = computed(() => {
   const left = Math.ceil((new Date(ver.value.unlock.expiresAt).getTime() - nowMs.value) / 1000);
   return Math.max(0, left);
 });
+const pendingCount = computed(() => guide.value.filter((g) => !g.picked).length);
+const totalQty = computed(() => guide.value.reduce((s, g) => s + Number(g.qty || 0), 0));
 
 function rewardBadge(s) {
   return { ISSUED: 'warn', CLAIMED: 'ok', REFUNDED: 'gray', FAILED: 'danger' }[s] || 'gray';
@@ -169,6 +203,7 @@ async function verify() {
     ver.value = r;
     guide.value = r.guide;
     reward.value = r.reward;
+    expected.value = r.expectedReward;
     step.value = 2;
     nowMs.value = Date.now();
   } catch (e) {
@@ -178,20 +213,49 @@ async function verify() {
   }
 }
 
+function afterPickup(r) {
+  guide.value = r.guide;
+  if (r.done) {
+    reward.value = r.reward;
+    step.value = 3;
+  }
+}
+
 async function pickup(slotCode) {
   err.value = '';
   busy.value = true;
   try {
     const r = await post('/api/rider/pickup', { orderId: ver.value.orderId, slotCode }, { noAuth: true });
-    guide.value = r.guide;
-    if (r.done) {
-      reward.value = r.reward;
-      step.value = 3;
-    }
+    afterPickup(r);
   } catch (e) {
     err.value = e.message || '取货确认失败';
   } finally {
     busy.value = false;
+  }
+}
+
+async function finishAll() {
+  err.value = '';
+  busy.value = true;
+  try {
+    const r = await post('/api/rider/pickup-all', { orderId: ver.value.orderId }, { noAuth: true });
+    afterPickup(r);
+  } catch (e) {
+    err.value = e.message || '一键取货完成失败';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function onPhoto(e) {
+  const f = e.target.files?.[0];
+  if (!f || !ver.value) return;
+  photoName.value = f.name;
+  try {
+    await post('/api/rider/photo', { orderId: ver.value.orderId, fileName: f.name, sizeBytes: f.size }, { noAuth: true });
+    tip('取货照片已登记为核险凭证（演示版不上传图片）');
+  } catch (err2) {
+    tip(err2.message || '照片登记失败', true);
   }
 }
 
@@ -209,6 +273,19 @@ async function claim(method) {
   }
 }
 
+async function exitDoor() {
+  err.value = '';
+  busy.value = true;
+  try {
+    exitCmd.value = await post('/api/rider/exit', { orderId: ver.value.orderId }, { noAuth: true });
+    tip('离店开门指令已下发，出门后自动落锁');
+  } catch (e) {
+    err.value = e.message || '开门离店失败';
+  } finally {
+    busy.value = false;
+  }
+}
+
 function reset() {
   step.value = 1;
   tail.value = '';
@@ -218,6 +295,10 @@ function reset() {
   ver.value = null;
   guide.value = [];
   reward.value = null;
+  expected.value = null;
+  photoName.value = '';
+  photoTip.value = false;
+  exitCmd.value = null;
   err.value = '';
   loadStore();
 }

@@ -77,10 +77,9 @@ async function main() {
   app.log.info(`无人仓系统已启动：env=${config.env} http://${config.host}:${config.port}（会话有效期 ${config.sessionTtlSeconds}s）`);
 }
 
-let _index: string | null = null;
+/** SPA 回退：每次读磁盘，避免前端重新构建（hash 文件名变化）后仍返回缓存的旧 HTML 导致白屏 */
 function requireIndex(): string {
-  if (!_index) _index = readFileSync(resolve(WEB_DIST, 'index.html'), 'utf-8');
-  return _index;
+  return readFileSync(resolve(WEB_DIST, 'index.html'), 'utf-8');
 }
 
 main().catch((e) => {

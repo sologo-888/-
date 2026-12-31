@@ -55,7 +55,7 @@ export function recordUnlock(p: {
   storeId: string;
   orderId?: string | null;
   phoneTail?: string | null;
-  method: 'QR_TAIL' | 'REMOTE' | 'OFFLINE';
+  method: 'QR_TAIL' | 'REMOTE' | 'OFFLINE' | 'EXIT';
   operator?: string | null;
   reasonCode?: string | null;
   note?: string | null;
