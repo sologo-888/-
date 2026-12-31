@@ -30,8 +30,8 @@ export function seedIfEmpty(): void {
   tx(() => {
     run(`INSERT INTO tenants (id, name, contact, phone, status, created_at) VALUES (?,?,?,?, 'ACTIVE', ?)`,
       DEMO.tenantId, '小贺成人用品店（演示）', '小贺哥', '13800001234', now());
-    run(`INSERT INTO stores (id, tenant_id, name, address, door_qr_token, status, created_at) VALUES (?,?,?,?,?, 'ACTIVE', ?)`,
-      DEMO.storeId, DEMO.tenantId, '万达广场店', '示例市朝阳区示例路 88 号 1 层 A-12', DEMO.doorToken, now());
+    run(`INSERT INTO stores (id, tenant_id, name, address, door_qr_token, service_phone, status, created_at) VALUES (?,?,?,?,?,?, 'ACTIVE', ?)`,
+      DEMO.storeId, DEMO.tenantId, '万达广场店', '示例市朝阳区示例路 88 号 1 层 A-12', DEMO.doorToken, '13800001234', now());
   });
 
   createUser({ tenantId: DEMO.tenantId, storeId: DEMO.storeId, username: 'owner', password: config.demoPassword, name: '小贺哥（店主）', role: 'OWNER' });
@@ -56,16 +56,18 @@ export function seedIfEmpty(): void {
     );
   }
 
-  // 12 个编号货位：A 区 8 个、B 区 4 个；A-01..A-05、B-01..B-03 固定绑定商品，其余为空闲
+  // 12 个真实风格的三段式编号货位（区-架-位）：一个编号只放一个商品，与美团/饿了么商品货号一一对应
   const bind: Record<string, string> = {
-    'A-01': 'p1', 'A-02': 'p2', 'A-03': 'p3', 'A-04': 'p4', 'A-05': 'p5',
-    'B-01': 'p6', 'B-02': 'p7', 'B-03': 'p8',
+    'G-4-1': 'p1', 'G-4-3': 'p2', 'H-4-12': 'p3', 'H-4-13': 'p4',
+    'M-6-12': 'p5', 'G-4-2': 'p6', 'G-4-4': 'p7', 'M-6-11': 'p8',
   };
-  const codes = ['A-01', 'A-02', 'A-03', 'A-04', 'A-05', 'A-06', 'A-07', 'A-08', 'B-01', 'B-02', 'B-03', 'B-04'];
+  const zoneOf: Record<string, string> = { G: 'G 区（靠门）', H: 'H 区（中岛）', M: 'M 区（靠里）' };
+  const codes = ['G-4-1', 'G-4-2', 'G-4-3', 'G-4-4', 'H-4-11', 'H-4-12', 'H-4-13', 'H-4-14',
+    'M-6-11', 'M-6-12', 'M-6-13', 'M-6-14'];
   for (const c of codes) {
     run(
       `INSERT INTO pickup_slots (id, store_id, code, zone, status, bound_sku_id) VALUES (?,?,?,?, 'FREE', ?)`,
-      'slot_' + c.replace('-', ''), DEMO.storeId, c, c[0] === 'A' ? 'A 区（靠门）' : 'B 区（靠里）', bind[c] ?? null,
+      'slot_' + c.replace(/[^A-Z0-9]/g, '').toLowerCase(), DEMO.storeId, c, zoneOf[c[0]], bind[c] ?? null,
     );
   }
 

@@ -66,18 +66,21 @@ const main = async () => {
   r = await api('POST', `/api/orders/${orderId}/store`, {}, T);
   ok(r.data.status === 'STORED', '上架 → STORED');
   const detail = (await api('GET', `/api/orders/${orderId}`, undefined, T)).data;
-  ok(detail.items[0].slot_code && /^[AB]-\d\d$/.test(detail.items[0].slot_code), '订单商品已分配编号货位：' + detail.items[0].slot_code);
+  ok(detail.items[0].slot_code && /^[GHM]-\d+-\d+$/.test(detail.items[0].slot_code), '订单商品已分配三段式编号货位：' + detail.items[0].slot_code);
   const slotCode = detail.items[0].slot_code;
 
   console.log('5) 骑手：扫码 → 尾号核验 → 开门 → 按货位取货 → 关门 → 自动打赏');
   const info = (await api('GET', '/api/rider/store/DOOR-8F3K2A')).data;
   ok(info.storeName && info.waitingOrders >= 1, '骑手扫码识别门店，待取订单 ' + info.waitingOrders + ' 个');
+  ok(info.servicePhone === '13800001234', '门店返回客服电话（电话联系客服）：' + info.servicePhone);
   const wrong = await api('POST', '/api/rider/verify', { storeToken: 'DOOR-8F3K2A', phoneTail: '0000' });
   ok(wrong.status === 404, '尾号不匹配返回 404');
   const ver = (await api('POST', '/api/rider/verify', { storeToken: 'DOOR-8F3K2A', phoneTail: '4321' })).data;
   ok(ver.orderId === orderId && ver.unlock && ver.unlock.commandId, '尾号核验通过并下发 30 秒开门指令');
   ok(ver.guide.length === 1 && ver.guide[0].slotCode === slotCode, '返回货位指引：' + slotCode + ' ×1（不含商品名）');
   ok(JSON.stringify(ver).indexOf('超薄') === -1, '货位指引不泄露商品名称');
+  ok(/^(美团闪购|饿了么)—#\d+号单$/.test(ver.orderBadge || ''), '返回平台单号标识：' + ver.orderBadge);
+  ok(ver.servicePhone === '13800001234', '核验结果携带客服电话');
   const pk = (await api('POST', '/api/rider/pickup', { orderId, slotCode })).data;
   ok(pk.done === true && pk.orderStatus === 'COMPLETED', '取货确认后订单 → COMPLETED');
   ok(pk.reward && pk.reward.amount_cents === 200 && pk.reward.status === 'ISSUED', '自动发放打赏 2 元（ISSUED）');

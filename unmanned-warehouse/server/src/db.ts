@@ -19,7 +19,8 @@ export function initDb(): void {
   );
   CREATE TABLE IF NOT EXISTS stores (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, address TEXT,
-    door_qr_token TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'ACTIVE', created_at TEXT NOT NULL
+    door_qr_token TEXT NOT NULL UNIQUE, service_phone TEXT,
+    status TEXT NOT NULL DEFAULT 'ACTIVE', created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, tenant_id TEXT, store_id TEXT, username TEXT NOT NULL UNIQUE,
@@ -117,6 +118,15 @@ export function initDb(): void {
   `);
   migrateSessions();
   migrateOrders();
+  migrateStores();
+}
+
+/** 兼容旧库：stores 补 service_phone（骑手页「电话联系客服」） */
+function migrateStores(): void {
+  const cols = db.prepare('PRAGMA table_info(stores)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'service_phone')) {
+    db.exec('ALTER TABLE stores ADD COLUMN service_phone TEXT');
+  }
 }
 
 /** 兼容旧库：orders 补 delivery_order_no（配送单号，用于骑手取货核验） */

@@ -172,6 +172,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rider .unlock-ok { background: var(--ok-bg); color: #1f7a33; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center; }
 .rider .reward-hint { margin-top: 12px; background: #fff1ec; border: 1px solid #ffd9cc; color: #c2410c; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 600; text-align: center; }
 .rider .reward-hint b { font-size: 16px; color: #e2401c; }
+.rider .order-badge { margin-top: 12px; background: #dbe6ff; color: #1d3f7d; border-radius: 12px; padding: 10px 12px; font-size: 15px; font-weight: 700; text-align: center; }
 .rider .photo-box { border: 1px dashed #d7dfeb; background: #fafbfd; border-radius: 14px; padding: 12px; }
 .rider .photo-link { color: var(--accent); cursor: pointer; font-weight: 600; }
 .rider .photo-upload { display: flex; align-items: center; justify-content: center; border: 1px dashed #b9c7db; border-radius: 12px; background: #fff; min-height: 54px; font-size: 13px; color: #5b6b82; cursor: pointer; }

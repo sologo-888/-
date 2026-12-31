@@ -1,6 +1,6 @@
 // 骑手取货：扫店门码 → 买家手机尾号核验 → 30 秒单次开门 → 按编号货位取货确认 → 关门 → 自动打赏
 import { all, get, run, tx } from '../db.js';
-import { addMinutes, httpError, last4, now } from '../util.js';
+import { addMinutes, httpError, last4, localDay, now } from '../util.js';
 import { createAlert } from './alerts.js';
 import { listDevices, lockClose, lockOpen, markUnlockUsed, recordUnlock } from './devices.js';
 import { confirmSlotPickup, recordOrderEvent, STATUS_LABEL } from './orders.js';
@@ -18,6 +18,17 @@ function maskOrderNo(no: string): string {
   return no.slice(0, 4) + '****' + no.slice(-2);
 }
 
+/** 平台单号标识，如「美团闪购—#9号单」：按门店当日订单顺序编号，便于骑手与平台核对 */
+function orderBadgeOf(o: any): string {
+  const platformName = o.platform === 'MEITUAN' ? '美团闪购' : '饿了么';
+  const start = new Date(`${localDay(new Date(o.created_at))}T00:00:00`).toISOString();
+  const seq = get<{ c: number }>(
+    `SELECT COUNT(*) AS c FROM orders WHERE store_id = ? AND created_at >= ? AND created_at <= ?`,
+    o.store_id, start, o.created_at,
+  )!.c;
+  return `${platformName}—#${Math.max(1, seq)}号单`;
+}
+
 export function riderStoreInfo(token: string) {
   const s = storeByToken(token);
   const waiting = get<{ c: number }>(`SELECT COUNT(*) AS c FROM orders WHERE store_id = ? AND status = 'STORED'`, s.id)!.c;
@@ -32,6 +43,7 @@ export function riderStoreInfo(token: string) {
     storeId: s.id,
     storeName: s.name,
     address: s.address,
+    servicePhone: s.service_phone || null,
     waitingOrders: waiting,
     devices,
   };
@@ -128,6 +140,8 @@ export function verifyRider(input: { storeToken: string; phoneTail: string; orde
       needSuffix: false as const,
       orderId: o.id,
       storeName: store.name,
+      servicePhone: store.service_phone || null,
+      orderBadge: orderBadgeOf(o),
       maskedOrderNo: maskOrderNo(o.platform_order_no),
       platform: o.platform,
       matchType,

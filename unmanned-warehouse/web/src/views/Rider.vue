@@ -46,6 +46,8 @@
           🎁 红包打赏：取货完成后，预计可得红包 <b>¥{{ yuan(expected.amount_cents) }}</b>
         </div>
 
+        <div v-if="ver.orderBadge" class="order-badge">📦 {{ ver.orderBadge }}</div>
+
         <div class="between mt16">
           <div>
             <div class="small muted">订单（脱敏）</div>
@@ -82,9 +84,12 @@
         </div>
 
         <div v-if="err" class="badge danger mt12" style="display:block;padding:10px 12px;border-radius:12px">{{ err }}</div>
-        <button class="btn primary block lg mt16" style="padding:13px" :disabled="busy || pendingCount === 0" @click="finishAll">
-          {{ busy ? '处理中…' : pendingCount === 0 ? '取货已完成' : '取货完成（一键确认 ' + pendingCount + ' 个货位）' }}
-        </button>
+        <div class="row mt16">
+          <a v-if="servicePhone" class="btn" style="justify-content:center;padding:13px" :href="'tel:' + servicePhone">电话联系客服</a>
+          <button class="btn primary lg" style="flex:1;justify-content:center;padding:13px" :disabled="busy || pendingCount === 0" @click="finishAll">
+            {{ busy ? '处理中…' : pendingCount === 0 ? '取货已完成' : '取货完成（一键确认 ' + pendingCount + ' 个货位）' }}
+          </button>
+        </div>
         <div class="small muted mt8" style="text-align:center">也可逐个货位点「确认取货」作为严格核对模式</div>
         <div class="small muted mt16">只拿订单货位内的商品，不要进入存储区；取完请关门离店。</div>
       </div>
@@ -127,7 +132,9 @@
         <div v-if="exitCmd" class="small muted mt8" style="text-align:center">
           离店指令 <span class="mono">{{ exitCmd.commandId }}</span> · 30 秒内单次有效 · 出门后自动落锁
         </div>
-        <div class="small muted mt16" style="text-align:center">开门开锁异常可联系商家/运营值班台处理</div>
+        <div class="small muted mt16" style="text-align:center">
+          开门开锁异常可联系商家/运营值班台处理<span v-if="servicePhone">，或 <a class="photo-link" :href="'tel:' + servicePhone">电话联系客服</a></span>
+        </div>
       </div>
     </div>
     <div v-if="toast" class="toast" :class="{ err: toastErr }">{{ toast }}</div>
@@ -170,6 +177,7 @@ const countdown = computed(() => {
 });
 const pendingCount = computed(() => guide.value.filter((g) => !g.picked).length);
 const totalQty = computed(() => guide.value.reduce((s, g) => s + Number(g.qty || 0), 0));
+const servicePhone = computed(() => ver.value?.servicePhone || store.value?.servicePhone || '');
 
 function rewardBadge(s) {
   return { ISSUED: 'warn', CLAIMED: 'ok', REFUNDED: 'gray', FAILED: 'danger' }[s] || 'gray';
